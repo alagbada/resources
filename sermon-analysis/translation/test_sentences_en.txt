@@ -1,0 +1,27 @@
+# Sermon-style test sentences, written for this comparison. Replace or extend with real
+# sentences from your preachers (the analysis tool writes english_sentences.txt).
+Good morning church, it is a joy to be in the house of the Lord today.
+Turn to your neighbour and say, God has a plan for you.
+Please open your Bible to John chapter three verse sixteen.
+For God so loved the world that he gave his only Son.
+The grace of God is greater than every sin you have committed.
+Some of you came here today carrying burdens that are too heavy for you.
+I want you to know that the Holy Spirit is with you in every situation.
+When the storm comes, do not be afraid, because Jesus is in the boat.
+Faith is not a feeling; it is a decision to trust God even when you cannot see the way.
+Somebody shout hallelujah!
+Our God is a covenant-keeping God, and he will not forget his promises.
+Many people are looking for peace in money, in power, and in pleasure.
+But true peace can only be found in Jesus Christ.
+Let us bow our heads and close our eyes as we pray.
+If you have never given your life to Christ, today is your day of salvation.
+The enemy came to steal, to kill, and to destroy, but Jesus came to give us life.
+We must forgive one another, just as God has forgiven us.
+Prayer is the key that opens the door of heaven.
+Do not let anyone tell you that your situation is hopeless.
+The same God who opened the Red Sea will make a way for you.
+Children of God, lift up your hands and give him praise.
+Mercy said no when judgment wanted to say yes.
+We thank God for the blessing of his word this morning.
+Let the church say amen.
+Next Sunday we will continue our study of the book of Romans.
