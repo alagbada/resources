@@ -198,7 +198,7 @@ def implications(m: dict) -> list[str]:
             "normal level. A compressor on the translator feed will keep recognition stable."
         )
 
-    mix = c["language_mixing"]
+    mix = c.get("language_mixing_sbpn") or c["language_mixing"]
     if mix.get("measured") and mix["other_language_share"] > 0.03:
         langs = ", ".join(f"{k} ({v:.0f}s)" for k, v in mix["other_languages_sec"].items())
         out.append(
@@ -217,6 +217,34 @@ def implications(m: dict) -> list[str]:
                 f"with low confidence. Most frequent: {', '.join(words)}. Review these for the "
                 "custom vocabulary and glossary."
             )
+
+    v = m.get("voice", {})
+    if v.get("measured"):
+        mins = v["clean_speech_minutes"]
+        out.append(
+            f"**Preacher's voice:** median pitch {v['median_hz']:.0f} Hz, range "
+            f"{v['range_semitones_p5_p95']:.0f} semitones. {len(v['reference_clips'])} clean "
+            f"reference clips exported for voice cloning; {mins:.0f} min of clean speech in this "
+            "recording overall (zero-shot cloning needs ~10–30 s; fine-tuning a voice needs "
+            "roughly 30+ min, and benefits from several hours)."
+        )
+
+    sb = m.get("sbpn")
+    if sb and sb.get("wer_vs_reference"):
+        w = sb["wer_vs_reference"]
+        better = "SBPN" if w["sbpn"] < w["whisper"] else "Whisper"
+        out.append(
+            f"**Recogniser choice:** against the reference transcript, Whisper's word error "
+            f"rate is {_pct(w['whisper'])} and SBPN's is {_pct(w['sbpn'])}: **{better}** is "
+            "more accurate on this preacher."
+        )
+    elif sb:
+        out.append(
+            f"**Recogniser choice:** Whisper and SBPN disagree on "
+            f"{_pct(sb['whisper_vs_sbpn_disagreement'])} of words. Add a hand-corrected "
+            "`.ref.txt` transcript to measure which is right; until then, listen to the "
+            "'most different' passages in the SBPN section."
+        )
 
     n_refs = len(c["scripture"])
     if n_refs:
@@ -319,8 +347,59 @@ def recording_report(m: dict, chart_files: list[str]) -> str:
                   f"Word error rate against the reference transcript: **{_pct(acc['wer'])}** "
                   f"({acc['reference_words']:,} reference words)."]
 
+    v = m.get("voice", {})
+    lines += ["", "## Voice profile (for speaking the translation in this voice)", ""]
+    if v.get("measured"):
+        lines += [
+            "| Measure | Value |",
+            "|---|---|",
+            f"| Median pitch | {v['median_hz']:.0f} Hz |",
+            f"| Typical pitch range (p10–p90) | {v['p10_hz']:.0f}–{v['p90_hz']:.0f} Hz |",
+            f"| Expressiveness (p5–p95 range) | {v['range_semitones_p5_p95']:.1f} semitones |",
+            f"| Clean, confidently recognised speech | {v['clean_speech_minutes']:.1f} min |",
+            "",
+        ]
+        if v["reference_clips"]:
+            lines.append("Reference clips (in `voice_clips/`), for cloning or voice conversion:")
+            lines.append("")
+            for clip in v["reference_clips"]:
+                lines.append(f"- `{clip['file']}` ({clip['duration_sec']:.1f}s, "
+                             f"confidence {clip['mean_word_prob']:.2f}): {clip['text'][:120]}")
+        else:
+            lines.append("No clip met the quality bar (6–15 s, confident, steady level).")
+    else:
+        lines.append("Not enough voiced speech to measure.")
+
+    sb = m.get("sbpn")
+    if sb:
+        lines += ["", "## SBPN comparison (Nigerian-trained recogniser)", "",
+                  f"Model: `{sb['model']}` · {sb['chunks']} chunks · licence CC BY-NC-SA 4.0 "
+                  "(research use only).", ""]
+        lines.append("Language per SBPN: " + ", ".join(
+            f"{k} {_pct(val)}" for k, val in sb["language_share"].items()))
+        lines.append("")
+        lines.append(f"Whisper and SBPN disagree on **{_pct(sb['whisper_vs_sbpn_disagreement'])}** "
+                     "of words (word error rate of one against the other).")
+        if sb.get("wer_vs_reference"):
+            w = sb["wer_vs_reference"]
+            lines.append(f"Against the reference transcript: Whisper **{_pct(w['whisper'])}**, "
+                         f"SBPN **{_pct(w['sbpn'])}** word error rate.")
+        lines += ["", "### Passages where they disagree most (listen to these to judge)", ""]
+        for r in sb["most_different_chunks"][:5]:
+            lines += [f"- **{r['start'] / 60:.1f}–{r['end'] / 60:.1f} min** "
+                      f"({_pct(r['disagreement'])} different)",
+                      f"  - Whisper: {r['whisper'][:300]}",
+                      f"  - SBPN: {r['sbpn'][:300]}"]
+
     mix = c["language_mixing"]
     lines += ["", "## Language mixing", ""]
+    if c.get("language_mixing_sbpn", {}).get("measured"):
+        ms = c["language_mixing_sbpn"]
+        lines.append(f"**SBPN:** not English in **{_pct(ms['other_language_share'])}** of speech "
+                     f"({', '.join(f'{k} {val:.0f}s' for k, val in ms['other_languages_sec'].items()) or 'none'}).")
+        for w in ms["other_language_windows"][:15]:
+            lines.append(f"- {w['start'] / 60:.1f}–{w['end'] / 60:.1f} min: {w['language']}")
+        lines += ["", "**Whisper:**", ""]
     if mix.get("measured"):
         lines.append(
             f"Not {mix['expected_language']}: **{_pct(mix['other_language_share'])}** of speech; "
@@ -405,6 +484,11 @@ SUMMARY_FIELDS = [
     ("scripture_refs", lambda m: len(m["content"]["scripture"])),
     ("mean_word_confidence", lambda m: m["delivery"].get("recognition_confidence", {}).get("mean_word_prob")),
     ("wer_pct", lambda m: (m.get("accuracy") or {}).get("wer") and m["accuracy"]["wer"] * 100),
+    ("pitch_median_hz", lambda m: m.get("voice", {}).get("median_hz")),
+    ("clean_speech_min", lambda m: m.get("voice", {}).get("clean_speech_minutes")),
+    ("sbpn_other_language_pct", lambda m: m["content"].get("language_mixing_sbpn", {}).get("other_language_share", 0) * 100 if m.get("sbpn") else None),
+    ("whisper_vs_sbpn_disagreement_pct", lambda m: m["sbpn"]["whisper_vs_sbpn_disagreement"] * 100 if m.get("sbpn") else None),
+    ("sbpn_wer_pct", lambda m: (m.get("sbpn") or {}).get("wer_vs_reference", {}).get("sbpn", 0) * 100 if (m.get("sbpn") or {}).get("wer_vs_reference") else None),
 ]
 
 

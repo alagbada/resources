@@ -30,13 +30,13 @@ def probe(path: str) -> dict:
         }
 
 
-def load(path: str) -> np.ndarray:
-    """Decode any format ffmpeg understands into 16 kHz mono float32.
+def load(path: str, rate: int = SAMPLE_RATE) -> np.ndarray:
+    """Decode any format ffmpeg understands into mono float32 (16 kHz by default).
 
     Decodes with PyAV directly: faster-whisper's own helper passes options that
     newer PyAV releases reject.
     """
-    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=rate)
     chunks = []
     with av.open(path) as container:
         stream = next(s for s in container.streams if s.type == "audio")

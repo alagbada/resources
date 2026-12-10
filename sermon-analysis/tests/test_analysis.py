@@ -127,3 +127,50 @@ def test_audio_metrics_on_synthetic_signal():
     assert abs(m["speech_ratio"] - 0.5) < 1e-6
     assert m["snr_db"] > 40
     assert m["clipping_fraction"] < 0.01
+
+
+# ----------------------------------------------------------- voice and SBPN helpers
+
+
+def test_pitch_of_synthetic_voice():
+    from sermon_analysis import voice
+
+    sr = audio.SAMPLE_RATE
+    t = np.arange(sr * 3) / sr
+    # Harmonic-rich tone at 140 Hz, like a low male voice.
+    sig = sum(0.2 / k * np.sin(2 * np.pi * 140 * k * t) for k in range(1, 6)).astype(np.float32)
+    p = voice.pitch_profile(sig, [(0.0, 3.0)])
+    assert p["measured"]
+    assert abs(p["median_hz"] - 140) < 3
+
+
+def test_reference_clip_selection_spreads_out():
+    from sermon_analysis import voice
+
+    segs = [
+        {"start": i * 30.0, "end": i * 30.0 + 8, "text": "x", "no_speech_prob": 0.0,
+         "words": [w("word", i * 30.0 + k, i * 30.0 + k + 0.5, 0.95) for k in range(10)]}
+        for i in range(10)
+    ]
+    clips = voice.pick_reference_clips(segs, [-15.0] * 400, count=3)
+    assert len(clips) == 3
+    starts = [c["start"] for c in clips]
+    assert all(b - a > 60 for a, b in zip(starts, starts[1:]))
+
+
+def test_sbpn_parse_output():
+    from sermon_analysis import sbpn
+
+    assert sbpn.parse_output("<yo> ẹ kú àárọ̀") == ("yo", "ẹ kú àárọ̀")
+    assert sbpn.parse_output("<|en|> grace and peace") == ("en", "grace and peace")
+    assert sbpn.parse_output("pcm how una dey") == ("pcm", "how una dey")
+    assert sbpn.parse_output("no tag here") == (None, "no tag here")
+
+
+def test_sbpn_chunking():
+    from sermon_analysis import sbpn
+
+    chunks = sbpn.make_chunks([(0, 5), (5.5, 12), (12.2, 30), (40, 41), (50, 50.3)])
+    assert all(e - s <= sbpn.CHUNK_MAX_SEC + 1e-9 for s, e in chunks)
+    assert (50, 50.3) not in chunks  # too short
+    assert chunks[0][0] == 0
