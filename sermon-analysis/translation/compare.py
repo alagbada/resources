@@ -206,7 +206,7 @@ class Translator:
         self.model.to(device).eval()
 
     def _seq2seq(self, batch: list[str]) -> list[str]:
-        gen = {"max_new_tokens": 256, "num_beams": 4}
+        gen = {"max_new_tokens": 256, "max_length": None, "num_beams": 4}
         if self.kind == "nllb":
             gen["forced_bos_token_id"] = self.tok.convert_tokens_to_ids("yor_Latn")
         elif self.kind == "m2m":
