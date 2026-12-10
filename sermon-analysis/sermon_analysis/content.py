@@ -212,9 +212,54 @@ def language_mixing(windows: list[dict], expected: str = "en", min_prob: float =
     }
 
 
+_UNIT_WORDS = {v: k for k, v in _UNITS.items()}
+_TEN_WORDS = {v: k for k, v in _TENS.items()}
+
+
+def _under_100(n: int) -> list[str]:
+    if n < 20:
+        return [_UNIT_WORDS[n]]
+    tens, unit = divmod(n, 10)
+    return [_TEN_WORDS[tens * 10]] + ([_UNIT_WORDS[unit]] if unit else [])
+
+
+def number_to_words(n: int) -> list[str]:
+    """Spell a number the way it is usually spoken: years as "nineteen forty seven"."""
+    if n < 100:
+        return _under_100(n)
+    if 1100 <= n <= 1999 or (2010 <= n <= 2099):
+        hi, lo = divmod(n, 100)
+        tail = ["hundred"] if lo == 0 else (["oh"] + _under_100(lo) if lo < 10 else _under_100(lo))
+        return _under_100(hi) + tail
+    if n < 1000:
+        hi, lo = divmod(n, 100)
+        return [_UNIT_WORDS[hi], "hundred"] + (_under_100(lo) if lo else [])
+    if n < 1_000_000:
+        hi, lo = divmod(n, 1000)
+        return number_to_words(hi) + ["thousand"] + (number_to_words(lo) if lo else [])
+    return [str(n)]
+
+
+def normalise_for_wer(text: str) -> list[str]:
+    """Lower-case words without punctuation; digits spelled out ("1950s" → nineteen fifty s)."""
+    out = []
+    for raw in text.replace("-", " ").split():
+        tok = clean_word(raw)
+        if not tok:
+            continue
+        m = re.fullmatch(r"(\d+)(s|st|nd|rd|th)?", tok)
+        if m and int(m.group(1)) < 1_000_000:
+            out += number_to_words(int(m.group(1)))
+            if m.group(2) == "s":
+                out.append("s")
+        else:
+            out.append(tok)
+    return out
+
+
 def word_error_rate(reference: str, hypothesis: str) -> dict:
-    ref = [t for t in (clean_word(x) for x in reference.split()) if t]
-    hyp = [t for t in (clean_word(x) for x in hypothesis.split()) if t]
+    ref = normalise_for_wer(reference)
+    hyp = normalise_for_wer(hypothesis)
     if not ref:
         return {"wer": None, "reference_words": 0}
     prev = list(range(len(hyp) + 1))

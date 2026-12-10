@@ -174,3 +174,18 @@ def test_sbpn_chunking():
     assert all(e - s <= sbpn.CHUNK_MAX_SEC + 1e-9 for s, e in chunks)
     assert (50, 50.3) not in chunks  # too short
     assert chunks[0][0] == 0
+
+
+def test_wer_treats_digits_and_spoken_numbers_alike():
+    assert content.word_error_rate("in 1947 George Marshall", "in nineteen forty seven george marshall")["wer"] == 0
+    assert content.number_to_words(105) == ["one", "hundred", "five"]
+    assert content.number_to_words(2005) == ["two", "thousand", "five"]
+
+
+def test_language_independent_clip_selection():
+    from sermon_analysis import voice
+
+    speech = [(i * 70.0 + k * 2.0, i * 70.0 + k * 2.0 + 1.8) for i in range(4) for k in range(5)]
+    clips = voice.pick_clips_from_speech(speech, [-15.0] * 400, count=3)
+    assert len(clips) == 3
+    assert all(6 <= c["duration_sec"] <= 15 for c in clips)

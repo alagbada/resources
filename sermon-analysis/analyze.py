@@ -54,7 +54,8 @@ def analyze_one(preacher: str, path: Path, out_root: Path, args, get_model, get_
     # Transcription is the slow part: reuse a cached one unless --force or the model changed.
     cache = out_dir / "transcript.json"
     cached = json.loads(cache.read_text()) if cache.exists() else None
-    if cached and not args.force and cached.get("model") == args.model:
+    if (cached and not args.force and cached.get("model") == args.model
+            and cached.get("language", "en") == args.language):
         print("   using cached transcript", file=sys.stderr)
         segments, lang_windows = cached["segments"], cached.get("language_windows")
     else:
@@ -67,7 +68,8 @@ def analyze_one(preacher: str, path: Path, out_root: Path, args, get_model, get_
         print("   detecting spoken language per stretch…", file=sys.stderr)
         lang_windows = transcribe.detect_languages(get_model(), samples, segments)
     cache.write_text(json.dumps(
-        {"model": args.model, "segments": segments, "language_windows": lang_windows}))
+        {"model": args.model, "language": args.language, "segments": segments,
+         "language_windows": lang_windows}))
 
     full_text = " ".join(s["text"] for s in segments)
     (out_dir / "transcript.txt").write_text(
@@ -105,8 +107,14 @@ def analyze_one(preacher: str, path: Path, out_root: Path, args, get_model, get_
     # Voice profile: pitch, and clean clips of the preacher for voice cloning/conversion.
     metrics["voice"] = voice.pitch_profile(samples, speech_regions)
     metrics["voice"]["clean_speech_minutes"] = voice.clean_speech_minutes(segments)
-    clips = voice.pick_reference_clips(segments, audio_metrics["loudness_per_sec_dbfs"],
-                                       count=args.clips)
+    clips = []
+    if (args.language or "en") == "en":
+        clips = voice.pick_reference_clips(segments, audio_metrics["loudness_per_sec_dbfs"],
+                                           count=args.clips)
+    if not clips:  # e.g. a Yoruba translator's recording: choose by audio quality alone
+        clips = voice.pick_clips_from_speech(speech_regions,
+                                             audio_metrics["loudness_per_sec_dbfs"],
+                                             count=args.clips)
     if clips:
         clip_dir = out_dir / "voice_clips"
         clip_dir.mkdir(exist_ok=True)
@@ -139,7 +147,7 @@ def analyze_one(preacher: str, path: Path, out_root: Path, args, get_model, get_
         metrics["sbpn"]["model"] = model_id
         sbpn_windows = sbpn.as_language_windows(sbpn_chunks)
         metrics["content"]["language_mixing_sbpn"] = content.language_mixing(
-            sbpn_windows, expected="en")
+            sbpn_windows, expected=args.language or "en")
 
     chart_files = report.charts(metrics, speech_regions, sbpn_windows or lang_windows,
                                 out_dir / "charts")

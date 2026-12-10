@@ -47,9 +47,19 @@ def available() -> bool:
 
 def load_model(size: str):
     logging.getLogger("nemo_logger").setLevel(logging.ERROR)
+    from huggingface_hub import hf_hub_download
     from nemo.collections.asr.models import EncDecHybridRNNTCTCBPEModel
+    from omegaconf import open_dict
 
-    model = EncDecHybridRNNTCTCBPEModel.from_pretrained(model_name=MODELS[size])
+    repo = MODELS[size]
+    path = hf_hub_download(repo, f"{repo.split('/')[1]}.nemo")
+    # The saved config asks for a training-only loss that needs the k2 library.
+    # Inference doesn't use the loss, so swap in NeMo's built-in default.
+    cfg = EncDecHybridRNNTCTCBPEModel.restore_from(path, return_config=True)
+    with open_dict(cfg):
+        cfg.loss = {"loss_name": "default"}
+    model = EncDecHybridRNNTCTCBPEModel.restore_from(path, override_config_path=cfg,
+                                                      map_location="cpu")
     model.eval()
     return model
 
@@ -130,9 +140,13 @@ def compare(sbpn: list[dict], whisper_segments: list[dict], reference: str | Non
         w_text = _whisper_text_between(whisper_segments, c["start"], c["end"])
         if not w_text and not c["text"]:
             continue
+        n_w, n_s = len(w_text.split()), len(c["text"].split())
+        if max(n_w, n_s) < 4:  # tiny fragments: timing misalignment dominates
+            continue
         d = word_error_rate(w_text, c["text"]) if w_text else {"wer": 1.0}
         rows.append({"start": round(c["start"], 1), "end": round(c["end"], 1),
-                     "language": c["language"], "disagreement": d["wer"],
+                     "language": c["language"], "disagreement": min(d["wer"], 1.0),
+                     "differing_words": round(d["wer"] * max(n_w, 1)),
                      "whisper": w_text, "sbpn": c["text"]})
     english_rows = [r for r in rows if r["language"] in (None, "en")]
 
@@ -144,7 +158,7 @@ def compare(sbpn: list[dict], whisper_segments: list[dict], reference: str | Non
             for c in sbpn if c["language"] not in (None, "en")
         ],
         "whisper_vs_sbpn_disagreement": word_error_rate(whisper_text, sbpn_text)["wer"],
-        "most_different_chunks": sorted(english_rows, key=lambda r: -(r["disagreement"] or 0))[:8],
+        "most_different_chunks": sorted(english_rows, key=lambda r: -r["differing_words"])[:8],
         "sbpn_word_count": len([t for t in (clean_word(x) for x in sbpn_text.split()) if t]),
     }
     if reference:

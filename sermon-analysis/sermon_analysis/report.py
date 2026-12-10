@@ -363,10 +363,12 @@ def recording_report(m: dict, chart_files: list[str]) -> str:
             lines.append("Reference clips (in `voice_clips/`), for cloning or voice conversion:")
             lines.append("")
             for clip in v["reference_clips"]:
-                lines.append(f"- `{clip['file']}` ({clip['duration_sec']:.1f}s, "
-                             f"confidence {clip['mean_word_prob']:.2f}): {clip['text'][:120]}")
+                conf = (f", confidence {clip['mean_word_prob']:.2f}"
+                        if clip.get("mean_word_prob") is not None else "")
+                lines.append(f"- `{clip['file']}` ({clip['duration_sec']:.1f}s{conf})"
+                             + (f": {clip['text'][:120]}" if clip["text"] else ""))
         else:
-            lines.append("No clip met the quality bar (6–15 s, confident, steady level).")
+            lines.append("No clip met the quality bar (6–15 s, steady level).")
     else:
         lines.append("Not enough voiced speech to measure.")
 
@@ -387,7 +389,7 @@ def recording_report(m: dict, chart_files: list[str]) -> str:
         lines += ["", "### Passages where they disagree most (listen to these to judge)", ""]
         for r in sb["most_different_chunks"][:5]:
             lines += [f"- **{r['start'] / 60:.1f}–{r['end'] / 60:.1f} min** "
-                      f"({_pct(r['disagreement'])} different)",
+                      f"({r['differing_words']} words differ, {_pct(r['disagreement'])})",
                       f"  - Whisper: {r['whisper'][:300]}",
                       f"  - SBPN: {r['sbpn'][:300]}"]
 
@@ -395,7 +397,8 @@ def recording_report(m: dict, chart_files: list[str]) -> str:
     lines += ["", "## Language mixing", ""]
     if c.get("language_mixing_sbpn", {}).get("measured"):
         ms = c["language_mixing_sbpn"]
-        lines.append(f"**SBPN:** not English in **{_pct(ms['other_language_share'])}** of speech "
+        lines.append(f"**SBPN:** not {ms['expected_language']} in "
+                     f"**{_pct(ms['other_language_share'])}** of speech "
                      f"({', '.join(f'{k} {val:.0f}s' for k, val in ms['other_languages_sec'].items()) or 'none'}).")
         for w in ms["other_language_windows"][:15]:
             lines.append(f"- {w['start'] / 60:.1f}–{w['end'] / 60:.1f} min: {w['language']}")

@@ -136,3 +136,46 @@ def write_wav(path: Path, samples: np.ndarray, rate: int) -> None:
         fh.setsampwidth(2)
         fh.setframerate(rate)
         fh.writeframes(pcm.tobytes())
+
+
+def pick_clips_from_speech(
+    speech: list[tuple[float, float]],
+    audio_db_per_sec: list[float],
+    count: int = 5,
+    min_sec: float = 6.0,
+    max_sec: float = 15.0,
+    max_gap: float = 0.5,
+) -> list[dict]:
+    """Language-independent clip choice, from detected speech and audio level alone.
+
+    Used for Yoruba recordings (e.g. a translator's voice), where English word
+    confidence can't vouch for clip quality.
+    """
+    # Join speech regions separated by short gaps into phrases of up to max_sec.
+    phrases: list[list[float]] = []
+    for start, end in speech:
+        if phrases and start - phrases[-1][1] <= max_gap and end - phrases[-1][0] <= max_sec:
+            phrases[-1][1] = end
+        else:
+            phrases.append([start, end])
+
+    candidates = []
+    for start, end in phrases:
+        dur = end - start
+        if not (min_sec <= dur <= max_sec):
+            continue
+        secs = audio_db_per_sec[int(start): int(end) + 1]
+        if not secs or min(secs) < -60:
+            continue
+        steadiness = float(np.std(secs))
+        candidates.append({"start": start, "end": end, "duration_sec": dur,
+                           "mean_word_prob": None, "level_std_db": steadiness,
+                           "text": "", "score": -steadiness})
+    candidates.sort(key=lambda c: -c["score"])
+    chosen: list[dict] = []
+    for c in candidates:
+        if all(abs(c["start"] - x["start"]) > 60 for x in chosen):
+            chosen.append(c)
+        if len(chosen) == count:
+            break
+    return sorted(chosen, key=lambda c: c["start"])

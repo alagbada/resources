@@ -14,6 +14,9 @@ It answers questions like:
 - Which Bible references, names, catchphrases and call-and-response lines recur?
   These feed the translation glossary.
 - How accurate is speech recognition on their voice (if you supply a hand-checked transcript)?
+  Is Whisper or the Nigerian-trained SBPN model better for this preacher?
+- What does their voice sound like (pitch, range), and which clean clips of it can be used
+  to speak the translation **in the preacher's voice**, or in a **translator's voice**?
 
 ## Setup
 
@@ -26,6 +29,19 @@ pip install -r requirements.txt
 
 The first run downloads the Whisper speech-recognition model from Hugging Face
 (about 500 MB for `small`).
+
+### Optional: SBPN (Nigerian-trained recogniser)
+
+[SBPN](https://huggingface.co/ogunlao/SBPN_multilingual_base) is trained on Nigerian
+English, Yoruba, Pidgin, Hausa and Igbo. It needs NVIDIA NeMo (several GB with PyTorch):
+
+```bash
+pip install --use-pep517 "antlr4-python3-runtime==4.9.3"   # avoids a build error on some Linux systems
+pip install "nemo_toolkit[asr]"
+```
+
+**Licence:** CC BY-NC-SA 4.0, released for research use only. Fine for this analysis;
+check with the author before using SBPN in live services.
 
 ## Adding recordings
 
@@ -51,6 +67,21 @@ recordings/
 
 `recordings/` and `output/` are in `.gitignore`, so sermons are never pushed to GitHub.
 
+## Translators' recordings
+
+For the option of speaking the translation in a **translator's voice**, record your
+Yoruba interpreters too (reading Yoruba text, or interpreting live), in their own folder,
+and run with `--language yo`:
+
+```bash
+python analyze.py recordings_translators/ -o output_translators/ --language yo --sbpn base
+```
+
+For non-English recordings, voice clips are chosen by audio quality alone, since English
+word confidence can't vouch for them. Whisper's Yoruba recognition is weak, so for these
+recordings trust the audio, pitch, pause and SBPN language results more than Whisper's
+transcript, sentence and vocabulary figures.
+
 ## Running
 
 ```bash
@@ -63,7 +94,10 @@ Useful options:
 |---|---|
 | `--model medium` | More accurate recognition, slower. `small` is the default; `large-v3` is the most accurate |
 | `--prompt "Adeyemi, Ọlọ́run, RCCG, Redemption Camp"` | Hints names and terms to the recogniser |
-| `--no-langid` | Skip Yoruba/Pidgin detection (faster) |
+| `--no-langid` | Skip Whisper's Yoruba/Pidgin detection (faster) |
+| `--sbpn base` | Also run SBPN (`large` is more accurate, slower): language map and Whisper comparison |
+| `--language yo` | For Yoruba recordings, e.g. translators |
+| `--clips 10` | Export more voice clips (default 5) |
 | `--force` | Re-transcribe even if a cached transcript exists |
 | `--device cuda --compute-type float16` | Use an NVIDIA GPU |
 
@@ -83,6 +117,8 @@ output/
     english_sentences.txt    ← sentence per line, ready for translation tests
     metrics.json             ← every number, machine-readable
     transcript.json          ← cached recognition output with word timings
+    voice_clips/*.wav        ← clean clips of this speaker, for voice cloning/conversion
+    sbpn_transcript.txt      ← SBPN's transcript with a language tag per chunk (with --sbpn)
 ```
 
 Each `report.md` starts with **"What this means for the translation pipeline"**: suggested
@@ -101,12 +137,28 @@ end-of-sentence pause, unavoidable delay, required throughput, and audio fixes.
 | Recognition | confidence, low-confidence words, word error rate vs. reference | choosing the recogniser, custom vocabulary |
 | Language | language of each ~10-s stretch | handling Yoruba/Pidgin code-switching |
 | Content | Bible references, call-and-response, recurring phrases, names and religious terms | glossary, scripture lookup, fixed translations |
+| Voice | median pitch, pitch range, minutes of clean speech, clean reference clips | speaking the translation in the preacher's or translator's voice |
+| SBPN | language of each chunk, disagreement with Whisper, most-different passages, error rate of each vs reference | choosing the recogniser; handling code-switching |
 
 ## Not yet measured
 
 The **Yoruba ÷ English duration ratio** (how much longer the Yoruba version takes to say)
 needs the translation and Yoruba voice stages. `english_sentences.txt` is the input for
 that next step.
+
+## Voice options for the translated speech
+
+The pipeline is planned to offer listeners a choice of voice:
+
+| Option | How it's built | Data needed |
+|---|---|---|
+| **Preacher's voice** | Yoruba TTS, then voice conversion into the preacher's voice (zero-shot from a few clips, or a small model trained per preacher) | `voice_clips/` for zero-shot; ~10–30 min of clean speech to train |
+| **Translator's voice** | Yoruba TTS fine-tuned directly on a native Yoruba speaker: tones and pronunciation come out natively | ideally several hours of the translator reading Yoruba |
+| **Stock Yoruba voice** | an off-the-shelf Yoruba TTS voice | none |
+
+Voice copies can be misused: get written consent from every preacher and translator,
+tell listeners when a voice is AI-generated, and keep voice clips private
+(they are excluded from git with the rest of `output/`).
 
 ## Tests
 
