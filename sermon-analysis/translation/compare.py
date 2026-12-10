@@ -66,6 +66,13 @@ MODELS = {
         "licence": "CC BY 4.0, plus Gemma terms of use", "size": "12B",
         "note": "larger version; needs ~24 GB RAM or a GPU",
     },
+    "afriquegemma-12b-q4": {
+        "kind": "gguf", "repo": "mradermacher/AfriqueGemma-12B-i1-GGUF",
+        "file": "AfriqueGemma-12B.i1-Q4_K_M.gguf",
+        "licence": "CC BY 4.0, plus Gemma terms of use", "size": "12B (4-bit)",
+        "note": "AfriqueGemma-12B compressed to 4 bits (7.9 GB); runs on a CPU via llama.cpp. "
+                "Needs: pip install llama-cpp-python",
+    },
 }
 DEFAULT_MODELS = ["afrinllb", "nllb-1.3b", "madlad-3b", "afriquegemma-4b"]
 
@@ -193,6 +200,14 @@ class Translator:
         dtype = torch.bfloat16 if device == "cpu" else torch.float16
         from transformers import AutoTokenizer
 
+        if self.kind == "gguf":
+            from huggingface_hub import hf_hub_download
+            from llama_cpp import Llama
+
+            path = hf_hub_download(repo, self.cfg["file"])
+            self.model = Llama(model_path=path, n_ctx=4096, n_threads=os.cpu_count() or 4,
+                               n_gpu_layers=-1 if device == "cuda" else 0, verbose=False)
+            return
         if self.kind == "causal":
             from transformers import AutoModelForCausalLM
             self.tok = AutoTokenizer.from_pretrained(repo)
@@ -245,12 +260,18 @@ class Translator:
         text = self.tok.decode(out[0, n_in:], skip_special_tokens=True)
         return unicodedata.normalize("NFC", text.split("\n")[0].strip())
 
+    def _gguf(self, sentence: str) -> str:
+        out = self.model(self.prompt(sentence), max_tokens=min(256, 12 + 4 * len(sentence.split())),
+                         temperature=0.0, stop=["\n"])
+        return unicodedata.normalize("NFC", out["choices"][0]["text"].strip())
+
     def translate(self, sentences: list[str], batch_size: int = 8) -> tuple[list[str], list[float]]:
         outputs, secs = [], []
-        if self.kind == "causal":
+        if self.kind in ("causal", "gguf"):
+            step = self._gguf if self.kind == "gguf" else self._causal
             for i, s in enumerate(sentences, 1):
                 t = time.time()
-                outputs.append(self._causal(s))
+                outputs.append(step(s))
                 secs.append(time.time() - t)
                 if i % 5 == 0:
                     print(f"      {i}/{len(sentences)}", file=sys.stderr)

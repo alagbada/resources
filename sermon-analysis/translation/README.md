@@ -12,7 +12,8 @@ not the automatic numbers, should decide which model the live pipeline uses.
 | `nllb-600m`, `nllb-1.3b` | [Meta NLLB-200](https://huggingface.co/facebook/nllb-200-distilled-1.3B) | CC BY-NC 4.0 (non-commercial) | 200 languages |
 | `madlad-3b` | [Google MADLAD-400](https://huggingface.co/google/madlad400-3b-mt) | Apache 2.0 (any use) | 400+ languages |
 | `m2m100-1.2b` | [Meta M2M-100](https://huggingface.co/facebook/m2m100_1.2B) | MIT (any use) | older baseline |
-| `afriquegemma-4b`, `afriquegemma-12b` | [McGill AfriqueGemma](https://huggingface.co/McGill-NLP/AfriqueGemma-4B) | CC BY 4.0, plus Gemma terms of use | Gemma 3 adapted to 20 African languages. A base model, so it is prompted with example translations and the glossary terms in each sentence |
+| `afriquegemma-4b`, `afriquegemma-12b` | [McGill AfriqueGemma](https://huggingface.co/McGill-NLP/AfriqueGemma-4B) | CC BY 4.0, plus Gemma terms of use | Gemma 3 adapted to 20 African languages. A base model, so it is prompted with example translations and the glossary terms in each sentence. Full 12B needs ~24 GB RAM or a GPU |
+| `afriquegemma-12b-q4` | [AfriqueGemma-12B, 4-bit GGUF](https://huggingface.co/mradermacher/AfriqueGemma-12B-i1-GGUF) | as above | the 12B model compressed to 7.9 GB; runs on an ordinary computer via llama.cpp (`pip install llama-cpp-python`) |
 
 Default run: `afrinllb nllb-1.3b madlad-3b afriquegemma-4b`.
 
