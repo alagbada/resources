@@ -1,0 +1,5 @@
+# Sermon recordings and their analyses stay off GitHub: they are private to the church.
+recordings/
+output/
+__pycache__/
+.pytest_cache/
