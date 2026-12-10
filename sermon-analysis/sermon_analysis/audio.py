@@ -75,6 +75,23 @@ def _speech_mask(n_frames: int, speech: list[tuple[float, float]]) -> np.ndarray
     return mask
 
 
+def _quiet_mask(n_frames: int, speech: list[tuple[float, float]], duration: float,
+                min_gap: float = 1.0, edge: float = 0.3) -> np.ndarray:
+    """Frames inside real gaps between speech: at least min_gap long, with `edge`
+    seconds trimmed from each side so the room's echo of the voice isn't counted."""
+    gaps, prev_end = [], 0.0
+    for start, end in speech:
+        gaps.append((prev_end, start))
+        prev_end = end
+    gaps.append((prev_end, duration))
+    centers = (np.arange(n_frames) + 0.5) * FRAME_SEC
+    mask = np.zeros(n_frames, dtype=bool)
+    for start, end in gaps:
+        if end - start >= min_gap:
+            mask |= (centers >= start + edge) & (centers < end - edge)
+    return mask
+
+
 def _spectral_flatness(frames: np.ndarray) -> np.ndarray:
     """Near 0 = tonal (music, hum); near 1 = noise-like."""
     window = np.hanning(frames.shape[1])
@@ -89,7 +106,10 @@ def analyze(audio: np.ndarray, speech: list[tuple[float, float]]) -> dict:
 
     frame_db = _to_db(np.sqrt(np.mean(frames**2, axis=1)))
     speech_mask = _speech_mask(len(frames), speech)
-    pause_mask = ~speech_mask
+    pause_mask = _quiet_mask(len(frames), speech, len(audio) / SAMPLE_RATE)
+    # Ignore digital silence (e.g. padding at the start/end of a file).
+    pause_mask &= frame_db > -90
+    pause_mask &= ~speech_mask
 
     peak = float(np.max(np.abs(audio)))
     clip_fraction = float(np.mean(np.abs(audio) >= 0.999))
@@ -98,7 +118,7 @@ def analyze(audio: np.ndarray, speech: list[tuple[float, float]]) -> dict:
     pause_db = frame_db[pause_mask]
 
     speech_level = float(np.median(speech_db)) if speech_db.size else None
-    background_level = float(np.median(pause_db)) if pause_db.size else None
+    background_level = float(np.median(pause_db)) if pause_db.size >= 20 else None
     snr = None
     if speech_level is not None and background_level is not None:
         snr = speech_level - background_level
@@ -112,7 +132,7 @@ def analyze(audio: np.ndarray, speech: list[tuple[float, float]]) -> dict:
 
     # Music / sustained tones during pauses: audible AND tonal.
     music_in_pauses = None
-    if pause_mask.sum() > 20:
+    if pause_mask.sum() >= 20:  # at least 1 s of real gaps to judge from
         flat = _spectral_flatness(frames[pause_mask])
         audible = pause_db > -50
         music_in_pauses = float(np.mean(audible & (flat < 0.05)))
@@ -131,6 +151,7 @@ def analyze(audio: np.ndarray, speech: list[tuple[float, float]]) -> dict:
         "duration_sec": duration,
         "speech_time_sec": speech_time,
         "speech_ratio": speech_time / duration if duration else 0.0,
+        "quiet_gap_time_sec": float(pause_mask.sum() * FRAME_SEC),
         "overall_rms_dbfs": float(_to_db(np.sqrt(np.mean(audio**2)))),
         "peak_dbfs": float(_to_db(peak)),
         "clipping_fraction": clip_fraction,

@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from .speech import clean_word
+from .speech import STOPWORDS, clean_word
 
 BOOKS = [
     "Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy", "Joshua", "Judges", "Ruth",
@@ -136,14 +136,6 @@ def find_call_response(segments: list[dict]) -> dict:
     return {"calls": calls, "exclamations": exclaims}
 
 
-STOPWORDS = set(
-    """a an the and or but if so of to in on at for with by from as is are was were be been
-    being am i you he she it we they me him her us them my your his its our their this that
-    these those there here what which who whom when where why how not no yes do does did
-    done have has had will would shall should can could may might must just very all any
-    some one two out up down over into about than then too also only own same such again
-    let lets let's i'm you're it's that's don't can't won't i'll we're they're is it's gonna""".split()
-)
 
 
 def frequent_phrases(segments: list[dict], n_values=(3, 4, 5), min_count: int = 3) -> list[dict]:

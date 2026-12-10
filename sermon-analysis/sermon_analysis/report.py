@@ -180,15 +180,17 @@ def implications(m: dict) -> list[str]:
         )
     if a["snr_db"] is not None and a["snr_db"] < 20:
         out.append(
-            f"**Background:** speech is only ~{a['snr_db']:.0f} dB above the background. "
-            "Use a direct soundboard feed and/or noise suppression before recognition."
+            f"**Background:** the gaps between speech are only ~{a['snr_db']:.0f} dB quieter "
+            "than the speech (congregation response, applause, music or room noise). Use a "
+            "direct soundboard feed of the preacher's mic and/or noise suppression."
         )
     music = a["music_or_tone_in_pauses_fraction"]
     if music is not None and music > 0.2:
         out.append(
-            f"**Music under the sermon:** tonal sound (likely instruments) fills "
-            f"{_pct(music)} of the pauses. Send a speech-only mix (preacher's mic without "
-            "instruments) to the translator if the desk allows."
+            f"**Music under the sermon?** Sustained tonal sound fills {_pct(music)} of the "
+            "gaps between speech: likely instruments or singing, though crowd chanting can "
+            "also trigger this. If it's music, send a speech-only mix (preacher's mic "
+            "without instruments) to the translator."
         )
     if a["loud_burst_fraction"] and a["loud_burst_fraction"] > 0.05:
         out.append(
@@ -252,13 +254,13 @@ def recording_report(m: dict, chart_files: list[str]) -> str:
         f"{_fmt((f['bit_rate'] or 0) / 1000, '.0f', ' kbps') if f['bit_rate'] else 'n/a'} |",
         f"| Speech detected | {_pct(a['speech_ratio'])} of the recording |",
         f"| Typical speech level | {_fmt(a['speech_level_dbfs'], '.1f', ' dBFS')} |",
-        f"| Background level in pauses | {_fmt(a['background_level_dbfs'], '.1f', ' dBFS')} |",
+        f"| Background level in gaps ≥1 s | {_fmt(a['background_level_dbfs'], '.1f', ' dBFS')} |",
         f"| Speech above background (SNR) | {_fmt(a['snr_db'], '.1f', ' dB')} |",
         f"| Peak | {_fmt(a['peak_dbfs'], '.1f', ' dBFS')} |",
         f"| Clipped samples | {_pct(a['clipping_fraction'])} |",
         f"| Loudness range in speech (p10–p95) | {_fmt(a['speech_loudness_range_db'], '.1f', ' dB')} |",
         f"| Speech 10 dB+ louder than usual | {_pct(a['loud_burst_fraction'])} |",
-        f"| Pauses with music/tones | {_pct(a['music_or_tone_in_pauses_fraction'])} |",
+        f"| Gaps with sustained tones (music?) | {_pct(a['music_or_tone_in_pauses_fraction'])} |",
     ]
 
     if "rate" in s:
@@ -371,7 +373,9 @@ def recording_report(m: dict, chart_files: list[str]) -> str:
         "- Sentence ends come from the recogniser's punctuation, which is itself a guess.",
         "- Word timings are accurate to roughly ±0.1–0.2 s, so very short pauses are approximate.",
         "- Fillers (uh, um) are often dropped by the recogniser, so disfluency is undercounted.",
-        "- Music detection is a heuristic (loud + tonal sound during pauses).",
+        "- Background and music are measured only in gaps of 1 s or more, trimmed by 0.3 s "
+        "at each end so the room's echo of the voice isn't counted. Music detection is a "
+        "heuristic (audible + tonal sound) and can't tell instruments from singing or chanting.",
         "- Yoruba stretches are transcribed as if they were English, so content counts "
         "there are unreliable; see Language mixing.",
     ]

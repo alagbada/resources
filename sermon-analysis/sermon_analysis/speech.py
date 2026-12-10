@@ -13,6 +13,15 @@ LOW_CONFIDENCE = 0.5
 FILLERS = {"uh", "um", "er", "ah", "hmm", "mm", "erm", "eh"}
 BOUNDARY_THRESHOLDS_MS = [200, 300, 400, 500, 600, 700, 800, 1000, 1200, 1500, 2000]
 
+STOPWORDS = set(
+    """a an the and or but if so of to in on at for with by from as is are was were be been
+    being am i you he she it we they me him her us them my your his its our their this that
+    these those there here what which who whom when where why how not no yes do does did
+    done have has had will would shall should can could may might must just very all any
+    some one two out up down over into about than then too also only own same such again
+    let lets let's i'm you're it's that's don't can't won't i'll we're they're is it's gonna""".split()
+)
+
 _SENTENCE_END = re.compile(r"[.?!][\"')\]]*$")
 _CLEAN = re.compile(r"[^\w']+")
 
@@ -166,8 +175,10 @@ def analyze(segments: list[dict], duration: float, speech_time: float) -> dict:
     )
 
     probs = [w["prob"] for w in words]
+    # Common short words are often low-confidence but don't need vocabulary help.
     low_conf = Counter(
-        clean_word(w["word"]) for w in words if w["prob"] < LOW_CONFIDENCE
+        c for c in (clean_word(w["word"]) for w in words if w["prob"] < LOW_CONFIDENCE)
+        if c not in STOPWORDS and len(c) > 2
     ).most_common(40)
 
     pause_bins = {
