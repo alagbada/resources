@@ -31,3 +31,14 @@ def test_simulate_live_queues_overlapping_sentences():
 
 def test_srt_time():
     assert pipeline.srt_time(3723.5) == "01:02:03,500"
+
+
+def test_voice_text_keeps_under_dots_and_tone_marks():
+    """The MMS Yoruba vocabulary has ẹ ọ ṣ and the two tone marks as separate characters."""
+    from sermon_analysis.pipeline import YorubaVoice
+
+    voice = YorubaVoice.__new__(YorubaVoice)  # no model download needed
+    voice.vocab = set(" '-abdefghijklmnoprstuwy|àáèéìíòóùúńǹ\u0300\u0301ṣẹọ—")
+    assert voice.clean("Halẹ̀lúyà.") == "halẹ̀lúyà"
+    assert voice.clean("Ọlọ́run, Ẹ̀mí Mímọ́ ṣe é!") == "ọlọ́run ẹ̀mí mímọ́ ṣe é"
+    assert voice.clean("sọ̀rọ̀ 12") == "sọ̀rọ̀"

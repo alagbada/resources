@@ -85,12 +85,28 @@ class YorubaVoice:
         self.seed = seed
 
     def clean(self, text: str) -> str:
-        """Keep only characters the voice knows (letters with tone marks, spaces, hyphens)."""
-        text = unicodedata.normalize("NFC", text.lower())
-        chars = [c if (c in self.vocab or c == " ") else " " for c in
-                 unicodedata.normalize("NFD", text)]
-        # Recompose where the vocabulary has the precomposed letter (á, è, ń…).
-        return " ".join(unicodedata.normalize("NFC", "".join(chars)).split())
+        """Spell the text in the voice's own characters, keeping every tone mark and under-dot.
+
+        The voice knows ẹ ọ ṣ as letters, á à é è í ì ó ò ú ù ń ǹ as letters, and the two tone
+        marks (◌́ ◌̀) as separate characters, so "ọ̀" goes in as "ọ" + "◌̀". Anything else
+        (punctuation, digits) becomes a space."""
+        out = []
+        for c in unicodedata.normalize("NFC", text.lower()):
+            if c in self.vocab or c == " ":
+                out.append(c)
+                continue
+            parts = unicodedata.normalize("NFD", c)
+            base, marks = parts[0], parts[1:]
+            if "\u0323" in marks:  # under-dot: use the dotted letter (ẹ ọ ṣ)
+                base = unicodedata.normalize("NFC", base + "\u0323")
+                marks = marks.replace("\u0323", "")
+            if base not in self.vocab:
+                out.append(" ")
+                continue
+            joined = unicodedata.normalize("NFC", base + marks)
+            out.append(joined if joined in self.vocab else
+                       base + "".join(m for m in marks if m in self.vocab))
+        return " ".join("".join(out).split())
 
     def speak(self, text: str) -> np.ndarray:
         clean = self.clean(text)
