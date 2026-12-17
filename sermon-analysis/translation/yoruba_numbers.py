@@ -116,9 +116,26 @@ def rows() -> list[dict]:
     return out
 
 
+REVIEW_COLUMNS = ("correct? (y/n)", "correction", "notes")
+
+
+def keep_review(data: list[dict], path: Path) -> list[dict]:
+    """Carry the reviewer's answers over when the table is regenerated."""
+    if not path.exists():
+        return data
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+        old = {(r["number"], r["type"]): r for r in csv.DictReader(fh)}
+    for row in data:
+        prev = old.get((str(row["number"]), row["type"]))
+        if prev and prev.get("proposed_yoruba") == row["proposed_yoruba"]:
+            for col in REVIEW_COLUMNS:
+                row[col] = prev.get(col, row[col])
+    return data
+
+
 def main() -> None:
-    data = rows()
     path = HERE / "yoruba_numbers_review.csv"
+    data = keep_review(rows(), path)
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:  # BOM: opens cleanly in Excel
         w = csv.DictWriter(fh, fieldnames=list(data[0]))
         w.writeheader()

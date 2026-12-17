@@ -149,7 +149,7 @@ that next step.
 ## Interpreting a recording into Yoruba (prototype)
 
 `interpret.py` runs the whole chain on a recording: Whisper → sentences (long ones split)
-→ English→Yoruba translation → tone-mark, glossary and number checks → Yoruba voice
+→ reviewed Yoruba numbers protected as placeholders (`translation/yoruba_numbers_review.csv`, see `translation/NUMBERS_REVIEW.md`) → English→Yoruba translation → reviewed numbers inserted → tone-mark, glossary and number checks → Yoruba voice
 (Meta MMS-TTS) → a simulation of what a live listener would hear, and when.
 
 ```bash

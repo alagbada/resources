@@ -28,8 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from sermon_analysis import audio as audio_mod
-from sermon_analysis import pipeline, transcribe
-from sermon_analysis.numbers import spell_out_numbers
+from sermon_analysis import number_slots, pipeline, transcribe
 from sermon_analysis.voice import write_wav
 
 
@@ -48,6 +47,8 @@ def main() -> int:
     ap.add_argument("--device", default="auto")
     ap.add_argument("--glossary", type=Path,
                     default=Path(__file__).parent / "translation" / "glossary.tsv")
+    ap.add_argument("--numbers", type=Path, default=number_slots.TABLE,
+                    help="reviewed Yoruba numbers table (translation/yoruba_numbers_review.csv)")
     ap.add_argument("--examples", type=Path,
                     default=Path(__file__).parent / "translation" / "examples.tsv")
     for k, v in pipeline.DEFAULT_LATENCY.items():
@@ -84,39 +85,66 @@ def main() -> int:
         log("No speech recognised.")
         return 1
     log(f"  {len(sents)} sentences")
-    # Numbers become English words, so the translator writes Yoruba number words
-    # (the voice can't read digits).
+    # Numbers with reviewed Yoruba words become placeholders the translator copies through;
+    # other numbers become English words (the voice can't read digits).
+    table = number_slots.load_table(args.numbers) if args.numbers.exists() else {}
     for s in sents:
-        s["mt_input"] = spell_out_numbers(s["english"])
+        s["plan"] = number_slots.protect(s["english"], table)
 
-    # 3. Translation (cached per translator).
+    # 3. Translation (cached per translator and input).
     compare = pipeline.load_compare()
     glossary = compare.read_tsv(args.glossary) if args.glossary.exists() else []
     examples = compare.read_tsv(args.examples) if args.examples.exists() else []
     tcache = out / f"translations_{args.translator}.json"
     done = json.loads(tcache.read_text()) if tcache.exists() else {}
-    todo = list(dict.fromkeys(s["mt_input"] for s in sents if s["mt_input"] not in done))
-    if todo:
-        import torch
-        torch.set_num_threads(__import__("os").cpu_count() or 4)
-        device = args.device if args.device != "auto" else (
-            "cuda" if torch.cuda.is_available() else "cpu")
-        log(f"  translating {len(todo)} sentences with {args.translator} on {device}…")
-        tr = compare.Translator(args.translator, glossary, examples, device)
-        outs, secs = tr.translate(todo)
-        originals = {s["mt_input"]: s["english"] for s in sents}
-        for i, (src, yo) in enumerate(zip(todo, outs)):
-            # If spelled-out numbers sent the translator into a loop, retry with the digits.
-            if compare.is_looping(yo) and originals[src] != src:
-                log(f"    looping output; retrying with digits: {originals[src][:60]}")
-                outs[i] = tr.translate([originals[src]])[0][0]
-        tr.close()
+    state = {"tr": None}
+
+    def translate(texts: list[str]) -> None:
+        todo = list(dict.fromkeys(t for t in texts if t not in done))
+        if not todo:
+            return
+        if state["tr"] is None:
+            import torch
+            torch.set_num_threads(__import__("os").cpu_count() or 4)
+            device = args.device if args.device != "auto" else (
+                "cuda" if torch.cuda.is_available() else "cpu")
+            log(f"  loading {args.translator} on {device}…")
+            state["tr"] = compare.Translator(args.translator, glossary, examples, device)
+        log(f"  translating {len(todo)} sentences…")
+        outs, secs = state["tr"].translate(todo)
         for en, yo, t in zip(todo, outs, secs):
             done[en] = {"yoruba": yo, "seconds_here": t}
         tcache.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    first = number_slots.style_for(compare.MODELS[args.translator]["kind"])
+    pending = list(sents)
+    for style in (first, number_slots.other_style(first), None):
+        for s in pending:
+            s["mt_input"] = s["plan"].render(style if s["plan"].slots else None)
+        translate([s["mt_input"] for s in pending])
+        left = []
+        for s in pending:
+            filled = number_slots.fill(s["plan"], done[s["mt_input"]]["yoruba"], style)
+            if filled is None:
+                left.append(s)
+                continue
+            s["number_style"] = style if s["plan"].slots else None
+            s["yoruba"], s["translate_seconds_here"] = filled, done[s["mt_input"]]["seconds_here"]
+        if left:
+            log(f"    {len(left)} sentences lost a number placeholder ({style}); trying again")
+        pending = left
+    # Spelled-out numbers can send a translator into a loop: retry those with the digits.
+    loops = [s for s in sents if s["number_style"] is None and s["mt_input"] != s["english"]
+             and compare.is_looping(s["yoruba"])]
+    if loops:
+        translate([s["english"] for s in loops])
+        for s in loops:
+            log(f"    looping output; using the digits version: {s['english'][:60]}")
+            s["mt_input"] = s["english"]
+            s["yoruba"] = done[s["english"]]["yoruba"]
+    if state["tr"] is not None:
+        state["tr"].close()
     for s in sents:
-        s["yoruba"] = done[s["mt_input"]]["yoruba"]
-        s["translate_seconds_here"] = done[s["mt_input"]]["seconds_here"]
         s["checks"] = compare.measure(s["english"], s["yoruba"], glossary)
         s["glossary"] = compare.glossary_check(s["english"], s["yoruba"], glossary)
         s["untoned_words"] = pipeline.tone_mark_issues(s["yoruba"])
@@ -197,6 +225,11 @@ def main() -> int:
         f"{sum(1 for s in sents if s['untoned_words'])} of {len(sents)} |",
         f"| Sentences with numbers left as digits (not spoken) | "
         f"{sum(1 for s in sents if any(c.isdigit() for c in s['yoruba']))} of {len(sents)} |",
+        f"| Numbers spoken from the reviewed table | "
+        f"{sum(len(s['plan'].slots) for s in sents if s['number_style'])} of "
+        f"{sum(len(s['plan'].slots) for s in sents)} |",
+        f"| Numbers not in the table (spelled out in English first) | "
+        f"{sum(len(s['plan'].unreviewed) for s in sents)} |",
         f"| Translation time on this machine | {t_mean:.1f} s per sentence |",
         "",
         pipeline.speech_rate_note(ratio),
@@ -216,9 +249,12 @@ def main() -> int:
             flags.append("glossary term not used: " + ", ".join(missed))
         if s["untoned_words"]:
             flags.append("no tone marks: " + ", ".join(s["untoned_words"]))
-        en_numbers = __import__("re").findall(r"\d[\d,:.%]*", s["english"])
-        if en_numbers:
-            flags.append("check the numbers are right: " + ", ".join(en_numbers))
+        plan = s["plan"]
+        if plan.slots and s["number_style"] is None:
+            flags.append("translator dropped a number placeholder; numbers were translated "
+                         "from English words, check them: " + ", ".join(x["english"] for x in plan.slots))
+        if plan.unreviewed:
+            flags.append("number not in the reviewed table, check it: " + ", ".join(plan.unreviewed))
         if s["checks"]["looping"]:
             flags.append("translation repeats itself")
         digits = __import__("re").findall(r"\d+", s["yoruba"])
@@ -234,8 +270,11 @@ def main() -> int:
             f"sentence ends)*",
             "",
             f"- EN: {s['english']}",
-            *([f"- EN, numbers spelled out for translation: {s['mt_input']}"]
+            *([f"- Sent to translator: {s['mt_input']}"]
               if s["mt_input"] != s["english"] else []),
+            *([f"- Reviewed numbers inserted: " + "; ".join(
+                f"{x['english']} → {x['yoruba']}" for x in s["plan"].slots)]
+              if s["number_style"] else []),
             f"- YO: {s['yoruba']}",
             f"- Length: English {s['en_duration']:.1f} s → Yoruba {s['yo_duration']:.1f} s",
         ]
@@ -254,7 +293,9 @@ def main() -> int:
     ]
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (out / "sentences.json").write_text(json.dumps(
-        [{k: v for k, v in s.items() if k != "words"} for s in sents],
+        [{**{k: v for k, v in s.items() if k not in ("words", "plan")},
+          "numbers": s["plan"].slots, "numbers_not_in_table": s["plan"].unreviewed}
+         for s in sents],
         ensure_ascii=False, indent=1, default=float), encoding="utf-8")
     log(f"  done: {out / 'report.md'}")
     return 0
