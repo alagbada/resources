@@ -6,3 +6,7 @@ Let us pray.	Ẹ jẹ́ ká gbàdúrà.
 Jesus loves you.	Jésù fẹ́ràn rẹ.
 The grace of God is enough for us.	Oore-ọ̀fẹ́ Ọlọ́run tó fún wa.
 Open your Bible to the book of John.	Ẹ ṣí Bíbélì yín sí ìwé Jòhánù.
+# Number placeholders (#1#): the count comes AFTER the noun in Yoruba.
+# Used only for sentences that contain a placeholder.
+David had #1# sons and #2# daughters.	Dáfídì ní ọmọkùnrin #1# àti ọmọbìnrin #2#.
+Sarah was #1# years old.	Sárà jẹ́ ọmọ ọdún #1#.

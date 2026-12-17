@@ -252,7 +252,11 @@ class Translator:
         if terms:
             lines.append("Required terms: " + "; ".join(f"{en} = {yo}" for en, yo in terms) + ".")
         lines.append("")
+        # Examples with number placeholders (#1#) only when the sentence has one.
+        has_slot = bool(re.search(r"#\d+#", sentence))
         for en, yo in self.examples:
+            if re.search(r"#\d+#", en) and not has_slot:
+                continue
             lines += [f"English: {en}", f"Yoruba: {yo}", ""]
         lines += [f"English: {sentence}", "Yoruba:"]
         return "\n".join(lines)

@@ -50,3 +50,18 @@ def test_styles():
     assert other_style("hash") == "num"
     plan = protect("No numbers here.", TABLE)
     assert not plan.slots and fill(plan, "Kò sí", "hash") == "Kò sí"
+
+
+def test_count_moves_after_its_noun():
+    plan = protect("Jesus fed 5,000 men with 5 loaves and 2 fish.", TABLE)
+    yo = fill(plan, "Jésù fún #1# ọkùnrin ní #2# búrẹ́dì àti #3# ẹja.", "hash")
+    assert yo == "Jésù fún ọkùnrin ẹgbẹ̀rún márùn-ún ní búrẹ́dì márùn-ún àti ẹja méjì."
+    plan = protect("We started with 12 members.", TABLE)
+    assert fill(plan, "A bẹ̀rẹ̀ pẹ̀lú #1# ọmọ ìjọ.", "hash") == "A bẹ̀rẹ̀ pẹ̀lú ọmọ ìjọ méjìlá."
+    plan = protect("Moses was 120 years old.", TABLE)
+    assert fill(plan, "Mósè jẹ́ ọmọ ọdún #1#.", "hash") == "Mósè jẹ́ ọmọ ọdún ọgọ́fà."
+
+
+def test_ordinals_are_not_moved():
+    plan = protect("On the 3rd day.", TABLE)
+    assert fill(plan, "Ní #1# ọjọ́.", "hash") == "Ní kẹta ọjọ́."

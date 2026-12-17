@@ -59,14 +59,22 @@ To regenerate the draft: `python translation/yoruba_numbers.py`.
    "Jesus fed 5,000 men" → "Jesus fed #1# men" (AfriqueGemma) or "… NUMA men"
    (AfriNLLB/NLLB): each translator keeps a different style best. Scripture becomes one
    placeholder: "John 3:16" → "John #1#" = *orí kẹta, ẹsẹ kẹrìndínlógún*; ranges use *sí*
-   ("8:28-30" → *orí kẹjọ, ẹsẹ kejìdínlọ́gbọ̀n sí ọgbọ̀n*).
+   ("8:28-30" → *orí kẹjọ, ẹsẹ kejìdínlọ́gbọ̀n sí ọgbọ̀n*). *sí* confirmed correct (2026-12-17).
 2. After translation, each placeholder is replaced by the reviewed Yoruba words.
 3. If the translator drops or repeats a placeholder, it tries again with the other style,
    then falls back to spelling the numbers out in English, and the report says to check them.
 4. Numbers not in the table (years, 250, 1947, money, times, percentages, decimals) are
    spelled out in English and listed in the report.
 
-Tested on 10 number-heavy sermon sentences: AfriNLLB and AfriqueGemma-12B both kept every
-placeholder (10/10), so every number was spoken from the table.
-Still to watch: the translator sometimes puts the number before the noun ("márùn-ún
-búrẹ́dì" instead of "búrẹ́dì márùn-ún").
+5. **Word order: the count comes after the noun** ("búrẹ́dì márùn-ún", not "márùn-ún
+   búrẹ́dì"). Two layers: AfriqueGemma is shown two examples of this order (in
+   `examples.tsv`, used only for sentences with a placeholder); then, for every translator,
+   a count placed before a noun listed in `counted_nouns.tsv` is moved after it.
+   `counted_nouns.tsv` is a draft: please check it and add the nouns your sermons count.
+
+Tested on 15 number-heavy sermon sentences: AfriNLLB and AfriqueGemma-12B kept every
+placeholder (15/15), and 29 of 30 translations put the count after the noun; the one miss
+(*apẹ̀rẹ̀*, basket) was a noun missing from the list and is now added.
+
+Book names: AfriqueGemma's Yoruba book names (Jòhánù, Róòmù, Sáàmù) were confirmed correct;
+AfriNLLB sometimes leaves them in English ("John", "Romans").

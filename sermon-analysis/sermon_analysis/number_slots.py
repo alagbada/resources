@@ -21,12 +21,14 @@ from __future__ import annotations
 
 import csv
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .numbers import _BOOK, _SCRIPTURE, spell_out_numbers
 
 TABLE = Path(__file__).resolve().parent.parent / "translation" / "yoruba_numbers_review.csv"
+NOUNS = TABLE.parent / "counted_nouns.tsv"
 
 QUANTITY_TYPES = ("quantity", "round hundred", "round thousand", "round large")
 ORDINAL_TYPE = "ordinal (chapter/verse)"
@@ -112,10 +114,10 @@ def protect(text: str, table: dict) -> Plan:
     plan = Plan(text)
     out = text
 
-    def add(english: str, yoruba: str) -> str:
+    def add(english: str, yoruba: str, kind: str = "reference") -> str:
         if len(plan.slots) >= len(_LETTERS):
             return english
-        plan.slots.append({"english": english, "yoruba": yoruba})
+        plan.slots.append({"english": english, "yoruba": yoruba, "kind": kind})
         return _SLOT.format(_LETTERS[len(plan.slots) - 1])
 
     def verses(a: int, b: int | None) -> str | None:
@@ -153,7 +155,7 @@ def protect(text: str, table: dict) -> Plan:
     out = _WORD_REF.sub(word_ref, out)
 
     # 3. Ordinals "3rd" → kẹta.
-    out = _ORDINAL.sub(lambda m: add(m.group(0), _ordinal(int(m.group(1)), table))
+    out = _ORDINAL.sub(lambda m: add(m.group(0), _ordinal(int(m.group(1)), table), "ordinal")
                        if _ordinal(int(m.group(1)), table) else m.group(0), out)
 
     # 4. Plain counts, skipping times, money, percentages, decimals, decades and years.
@@ -165,7 +167,7 @@ def protect(text: str, table: dict) -> Plan:
             return raw
         n = int(raw.replace(",", ""))
         yo = None if _is_year(raw) else _quantity(n, table)
-        return add(raw, yo) if yo else raw
+        return add(raw, yo, "quantity") if yo else raw
 
     out = _INTEGER.sub(integer, out)
 
@@ -176,13 +178,49 @@ def protect(text: str, table: dict) -> Plan:
     return plan
 
 
-def fill(plan: Plan, yoruba: str, style: str) -> str | None:
-    """Replace placeholders with reviewed Yoruba words; None if any was lost or duplicated."""
+def _plain(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", text)
+                   if not unicodedata.combining(c)).casefold()
+
+
+def load_nouns(path: Path = NOUNS) -> set[str]:
+    """Yoruba counted nouns (tone marks ignored) from counted_nouns.tsv."""
+    if not path.exists():
+        return set()
+    out = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#") and "\t" in line:
+            out.add(_plain(line.split("\t", 1)[1].strip()))
+    return out
+
+
+_NOUNS: set[str] | None = None
+
+
+def number_after_noun(text: str, tok: str, nouns: set[str]) -> str:
+    """Yoruba puts the count after the noun: "#1# ọkùnrin" → "ọkùnrin #1#"."""
+    for n in (3, 2, 1):  # longest noun first ("ọmọ ìjọ" before "ọmọ")
+        m = re.search(re.escape(tok) + r"\s+([^\s.,;:!?]+(?:\s+[^\s.,;:!?]+){%d})" % (n - 1), text)
+        if m and _plain(m.group(1)) in nouns:
+            return text[:m.start()] + m.group(1) + " " + tok + text[m.end():]
+    return text
+
+
+def fill(plan: Plan, yoruba: str, style: str, nouns: set[str] | None = None) -> str | None:
+    """Replace placeholders with reviewed Yoruba words; None if any was lost or duplicated.
+    A count the translator put before its noun is moved after it."""
+    global _NOUNS
     if style is None or not plan.slots:
         return yoruba
     toks = plan.tokens(style)
     if any(yoruba.count(t) != 1 for t in toks):
         return None
+    if nouns is None:
+        _NOUNS = load_nouns() if _NOUNS is None else _NOUNS
+        nouns = _NOUNS
+    for t, slot in zip(toks, plan.slots):
+        if slot.get("kind") == "quantity":
+            yoruba = number_after_noun(yoruba, t, nouns)
     for t, slot in zip(toks, plan.slots):
         yoruba = yoruba.replace(t, slot["yoruba"])
     return re.sub(r"\s{2,}", " ", yoruba).strip()
