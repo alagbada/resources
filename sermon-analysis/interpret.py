@@ -95,7 +95,10 @@ def main() -> int:
     compare = pipeline.load_compare()
     glossary = compare.read_tsv(args.glossary) if args.glossary.exists() else []
     examples = compare.read_tsv(args.examples) if args.examples.exists() else []
-    tcache = out / f"translations_{args.translator}.json"
+    # The cache name includes the glossary and examples, so editing them re-translates.
+    import hashlib
+    prompt_key = hashlib.sha1(json.dumps([glossary, examples], ensure_ascii=False).encode()).hexdigest()[:8]
+    tcache = out / f"translations_{args.translator}_{prompt_key}.json"
     done = json.loads(tcache.read_text()) if tcache.exists() else {}
     state = {"tr": None}
 
