@@ -29,6 +29,7 @@ import numpy as np
 
 from sermon_analysis import audio as audio_mod
 from sermon_analysis import pipeline, transcribe
+from sermon_analysis.numbers import spell_out_numbers
 from sermon_analysis.voice import write_wav
 
 
@@ -83,6 +84,10 @@ def main() -> int:
         log("No speech recognised.")
         return 1
     log(f"  {len(sents)} sentences")
+    # Numbers become English words, so the translator writes Yoruba number words
+    # (the voice can't read digits).
+    for s in sents:
+        s["mt_input"] = spell_out_numbers(s["english"])
 
     # 3. Translation (cached per translator).
     compare = pipeline.load_compare()
@@ -90,7 +95,7 @@ def main() -> int:
     examples = compare.read_tsv(args.examples) if args.examples.exists() else []
     tcache = out / f"translations_{args.translator}.json"
     done = json.loads(tcache.read_text()) if tcache.exists() else {}
-    todo = [s["english"] for s in sents if s["english"] not in done]
+    todo = list(dict.fromkeys(s["mt_input"] for s in sents if s["mt_input"] not in done))
     if todo:
         import torch
         torch.set_num_threads(__import__("os").cpu_count() or 4)
@@ -99,13 +104,19 @@ def main() -> int:
         log(f"  translating {len(todo)} sentences with {args.translator} on {device}…")
         tr = compare.Translator(args.translator, glossary, examples, device)
         outs, secs = tr.translate(todo)
+        originals = {s["mt_input"]: s["english"] for s in sents}
+        for i, (src, yo) in enumerate(zip(todo, outs)):
+            # If spelled-out numbers sent the translator into a loop, retry with the digits.
+            if compare.is_looping(yo) and originals[src] != src:
+                log(f"    looping output; retrying with digits: {originals[src][:60]}")
+                outs[i] = tr.translate([originals[src]])[0][0]
         tr.close()
         for en, yo, t in zip(todo, outs, secs):
             done[en] = {"yoruba": yo, "seconds_here": t}
         tcache.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     for s in sents:
-        s["yoruba"] = done[s["english"]]["yoruba"]
-        s["translate_seconds_here"] = done[s["english"]]["seconds_here"]
+        s["yoruba"] = done[s["mt_input"]]["yoruba"]
+        s["translate_seconds_here"] = done[s["mt_input"]]["seconds_here"]
         s["checks"] = compare.measure(s["english"], s["yoruba"], glossary)
         s["glossary"] = compare.glossary_check(s["english"], s["yoruba"], glossary)
         s["untoned_words"] = pipeline.tone_mark_issues(s["yoruba"])
@@ -205,6 +216,11 @@ def main() -> int:
             flags.append("glossary term not used: " + ", ".join(missed))
         if s["untoned_words"]:
             flags.append("no tone marks: " + ", ".join(s["untoned_words"]))
+        en_numbers = __import__("re").findall(r"\d[\d,:.%]*", s["english"])
+        if en_numbers:
+            flags.append("check the numbers are right: " + ", ".join(en_numbers))
+        if s["checks"]["looping"]:
+            flags.append("translation repeats itself")
         digits = __import__("re").findall(r"\d+", s["yoruba"])
         if digits:
             flags.append("numbers left as digits (the voice skips them): " + ", ".join(digits))
@@ -218,6 +234,8 @@ def main() -> int:
             f"sentence ends)*",
             "",
             f"- EN: {s['english']}",
+            *([f"- EN, numbers spelled out for translation: {s['mt_input']}"]
+              if s["mt_input"] != s["english"] else []),
             f"- YO: {s['yoruba']}",
             f"- Length: English {s['en_duration']:.1f} s → Yoruba {s['yo_duration']:.1f} s",
         ]

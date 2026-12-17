@@ -60,3 +60,8 @@ def test_score(tmp_path, capsys):
     assert compare.cmd_score(Args) == 0
     out = capsys.readouterr().out
     assert out.index("| a |") < out.index("| b |")
+
+
+def test_looping_detects_hyphenated_repeats():
+    assert compare.is_looping("ogójì-dín-dín-dín-dín-dín")
+    assert not compare.is_looping("ọgọ́rùn-ún márùn-ún ọdún")

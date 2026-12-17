@@ -144,9 +144,18 @@ def english_leakage(source: str, output: str) -> float | None:
 
 
 def is_looping(output: str) -> bool:
-    toks = output.lower().split()
+    """Repeating output: a 3-word sequence 3+ times, or one piece 4+ times in a row
+    (hyphens count as breaks, so "dín-dín-dín-dín" is caught)."""
+    toks = [t for t in re.split(r"[\s-]+", output.lower()) if t]
     grams = Counter(tuple(toks[i:i + 3]) for i in range(len(toks) - 2))
-    return any(c >= 3 for c in grams.values())
+    if any(c >= 3 for c in grams.values()):
+        return True
+    run = 1
+    for a, b in zip(toks, toks[1:]):
+        run = run + 1 if a == b else 1
+        if run >= 4:
+            return True
+    return False
 
 
 def glossary_check(source: str, output: str, glossary: list[tuple[str, str]]) -> list[dict]:
