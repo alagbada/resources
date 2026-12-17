@@ -176,6 +176,20 @@ def glossary_check(source: str, output: str, glossary: list[tuple[str, str]]) ->
     return results
 
 
+def apply_corrections(text: str, corrections: list[tuple[str, str]]) -> tuple[str, list[str]]:
+    """Replace confirmed wrong words/phrases (whole words, case kept for the first letter)."""
+    fixed = []
+    for wrong, right in corrections:
+        pat = re.compile(rf"(?<!{_LETTER}){re.escape(wrong)}(?!{_LETTER})", re.IGNORECASE)
+
+        def sub(m, right=right):
+            fixed.append(f"{m.group(0)} → {right}")
+            return right[0].upper() + right[1:] if m.group(0)[0].isupper() else right
+
+        text = pat.sub(sub, unicodedata.normalize("NFC", text))
+    return text, fixed
+
+
 def measure(source: str, output: str, glossary) -> dict:
     g = glossary_check(source, output, glossary)
     n_src = len(source.split())

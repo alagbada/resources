@@ -33,16 +33,36 @@ def load_compare():
 # ------------------------------------------------------------------ segmentation
 
 
-def segment(segments: list[dict], max_words: int = 25) -> list[list[dict]]:
+def sentence_end_pause(segments: list[dict], default: float = 0.8,
+                       low: float = 0.3, high: float = 1.0) -> tuple[float, list[float]]:
+    """The pause that marks a sentence end for this speaker, measured from the recording.
+
+    Takes the gaps after words the recogniser ended with . ? or ! and returns just under the
+    shortest typical one (× 0.95: the 10th percentile, or the shortest when there are fewer
+    than 20), kept within [low, high] seconds. With fewer than two, returns `default`."""
+    words = all_words(segments)
+    gaps = [words[i + 1]["start"] - words[i]["end"] for i in range(len(words) - 1)
+            if ends_sentence(words[i]["word"])]
+    gaps = [g for g in gaps if g > 0.05]
+    if len(gaps) < 2:
+        return default, gaps
+    return float(min(high, max(low, (np.percentile(gaps, 10) if len(gaps) >= 20 else min(gaps)) * 0.95))), gaps
+
+
+def segment(segments: list[dict], max_words: int = 25,
+            pause: float | None = None) -> list[list[dict]]:
     """Sentences from word timings, with long sentences split at a comma or at max_words.
 
-    This mirrors the live segmenter: the recogniser's sentence ends, plus a forced split so
-    listeners aren't left in silence during very long sentences.
+    This mirrors the live segmenter: the recogniser's sentence ends, a pause of at least
+    `pause` seconds (if given: catches sentence ends the recogniser didn't punctuate), and a
+    forced split so listeners aren't left in silence during very long sentences.
     """
     out, current = [], []
-    for w in all_words(segments):
+    words = all_words(segments)
+    for i, w in enumerate(words):
         current.append(w)
-        if ends_sentence(w["word"]):
+        gap = words[i + 1]["start"] - w["end"] if i + 1 < len(words) else 0.0
+        if ends_sentence(w["word"]) or (pause is not None and gap >= pause):
             out.append(current)
             current = []
     if current:

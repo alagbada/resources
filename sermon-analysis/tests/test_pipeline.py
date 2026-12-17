@@ -42,3 +42,20 @@ def test_voice_text_keeps_under_dots_and_tone_marks():
     assert voice.clean("Halẹ̀lúyà.") == "halẹ̀lúyà"
     assert voice.clean("Ọlọ́run, Ẹ̀mí Mímọ́ ṣe é!") == "ọlọ́run ẹ̀mí mímọ́ ṣe é"
     assert voice.clean("sọ̀rọ̀ 12") == "sọ̀rọ̀"
+
+
+def _w(word, start, end):
+    return {"word": " " + word, "start": start, "end": end, "probability": 0.9}
+
+
+def test_pause_measured_and_used_to_split_unpunctuated_sentences():
+    words = [_w("Praise", 0.0, 0.5), _w("the", 0.5, 0.8), _w("Lord.", 0.8, 1.2),
+             _w("Hallelujah.", 1.7, 2.3), _w("Today", 3.3, 3.6), _w("we", 3.6, 3.8),
+             _w("praise", 3.8, 4.2), _w("God", 4.2, 4.5), _w("I", 5.2, 5.3), _w("am", 5.3, 5.5),
+             _w("here.", 5.5, 5.9)]
+    pause, gaps = pipeline.sentence_end_pause([{"words": words}])
+    assert gaps == [0.5, 1.0] and 0.45 < pause < 0.5
+    assert len(pipeline.segment([{"words": words}], pause=None)) == 3
+    parts = pipeline.segment([{"words": words}], pause=pause)
+    assert [pipeline.text_of(p) for p in parts] == [
+        "Praise the Lord.", "Hallelujah.", "Today we praise God", "I am here."]

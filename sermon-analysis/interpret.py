@@ -47,13 +47,22 @@ def main() -> int:
     ap.add_argument("--device", default="auto")
     ap.add_argument("--glossary", type=Path,
                     default=Path(__file__).parent / "translation" / "glossary.tsv")
+    ap.add_argument("--corrections", type=Path,
+                    default=Path(__file__).parent / "translation" / "corrections.tsv",
+                    help="confirmed wrong → right Yoruba fixes applied after translation")
     ap.add_argument("--numbers", type=Path, default=number_slots.TABLE,
                     help="reviewed Yoruba numbers table (translation/yoruba_numbers_review.csv)")
     ap.add_argument("--examples", type=Path,
                     default=Path(__file__).parent / "translation" / "examples.tsv")
+    ap.add_argument("--pause", default="auto",
+                    help="pause (seconds) that ends a sentence: 'auto' measures it from the "
+                         "recording, 'off' uses punctuation only (default auto)")
     for k, v in pipeline.DEFAULT_LATENCY.items():
-        ap.add_argument(f"--latency-{k.replace('_', '-')}", type=float, default=v,
-                        help=f"assumed live {k.replace('_', ' ')} time in seconds (default {v})")
+        ap.add_argument(f"--latency-{k.replace('_', '-')}", type=float,
+                        default=None if k == "end_of_sentence_wait" else v,
+                        help=f"assumed live {k.replace('_', ' ')} time in seconds (default {v}"
+                             + ("; with --pause, the measured pause" if k == "end_of_sentence_wait" else "")
+                             + ")")
     ap.add_argument("--english-volume", type=float, default=0.25,
                     help="volume of the English under the Yoruba in live_simulation.wav")
     args = ap.parse_args()
@@ -78,9 +87,20 @@ def main() -> int:
         cache.write_text(json.dumps({"model": args.asr_model, "segments": segments}))
         del model
 
-    # 2. Sentences.
+    # 2. Sentences: punctuation, plus this speaker's sentence-end pause.
+    end_gaps = []
+    if args.pause == "auto":
+        pause, end_gaps = pipeline.sentence_end_pause(segments)
+    else:
+        pause = None if args.pause == "off" else float(args.pause)
+    if args.latency_end_of_sentence_wait is None:
+        args.latency_end_of_sentence_wait = (
+            pause if pause is not None else pipeline.DEFAULT_LATENCY["end_of_sentence_wait"])
+    if pause is not None:
+        log(f"  sentence-end pause: {pause:.2f} s" + (
+            f" (measured from {len(end_gaps)} sentence ends)" if end_gaps else ""))
     sents = [{"words": ws, "english": pipeline.text_of(ws), "en_start": ws[0]["start"],
-              "en_end": ws[-1]["end"]} for ws in pipeline.segment(segments, args.max_words)]
+              "en_end": ws[-1]["end"]} for ws in pipeline.segment(segments, args.max_words, pause)]
     if not sents:
         log("No speech recognised.")
         return 1
@@ -147,7 +167,9 @@ def main() -> int:
             s["yoruba"] = done[s["english"]]["yoruba"]
     if state["tr"] is not None:
         state["tr"].close()
+    corrections = compare.read_tsv(args.corrections) if args.corrections.exists() else []
     for s in sents:
+        s["yoruba"], s["corrected"] = compare.apply_corrections(s["yoruba"], corrections)
         s["checks"] = compare.measure(s["english"], s["yoruba"], glossary)
         s["glossary"] = compare.glossary_check(s["english"], s["yoruba"], glossary)
         s["untoned_words"] = pipeline.tone_mark_issues(s["yoruba"])
@@ -237,6 +259,13 @@ def main() -> int:
         "",
         pipeline.speech_rate_note(ratio),
         "",
+        (f"Sentences end at punctuation or at a pause of **{pause:.2f} s** or more"
+         + (f", measured from this speaker's {len(end_gaps)} punctuated sentence ends "
+            f"(pauses {', '.join(f'{g:.2f}' for g in sorted(end_gaps)[:8])}"
+            f"{'…' if len(end_gaps) > 8 else ''} s)" if end_gaps else "")
+         + (". Few sentence ends: record a few minutes for a reliable value." if 0 < len(end_gaps) < 20 else ".")
+         if pause is not None else "Sentences end at punctuation only (--pause off)."),
+        "",
         "Live timings assume target hardware (a GPU PC): "
         + ", ".join(f"{k.replace('_', ' ')} {v:.1f} s" for k, v in latency.items())
         + f" = {sum(latency.values()):.1f} s after each sentence ends. "
@@ -250,6 +279,8 @@ def main() -> int:
         missed = [x["en"] for x in s["glossary"] if not x["exact"]]
         if missed:
             flags.append("glossary term not used: " + ", ".join(missed))
+        if s["corrected"]:
+            flags.append("corrected from the corrections list: " + ", ".join(s["corrected"]))
         if s["untoned_words"]:
             flags.append("no tone marks: " + ", ".join(s["untoned_words"]))
         plan = s["plan"]

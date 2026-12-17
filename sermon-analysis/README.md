@@ -158,6 +158,12 @@ python interpret.py my_recording.m4a -o interpretations/
 python interpret.py my_recording.m4a -o interpretations/ --translator afrinllb   # fast
 ```
 
+- Sentences end at the recogniser's punctuation **or at the speaker's own sentence-end
+  pause**, measured from the recording (`--pause auto`, the default; or `--pause 0.5`, or
+  `--pause off`). The same pause is used as the live "end of sentence" wait.
+- `translation/corrections.tsv`: confirmed wrong → right Yoruba (e.g. yíyìn → yíyin),
+  fixed in every translation before the voice speaks it.
+
 Outputs: `live_simulation.wav` (English quietly underneath, Yoruba at live timings),
 `yoruba_earpiece.wav`, `yoruba_only.wav`, `yoruba.srt`/`english.srt` captions, and
 `report.md` with every sentence side by side, the warnings, the live delays and the

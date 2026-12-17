@@ -65,3 +65,9 @@ def test_score(tmp_path, capsys):
 def test_looping_detects_hyphenated_repeats():
     assert compare.is_looping("ogójì-dín-dín-dín-dín-dín")
     assert not compare.is_looping("ọgọ́rùn-ún márùn-ún ọdún")
+
+
+def test_corrections_whole_words_only():
+    fixed, notes = compare.apply_corrections("Yíyìn Ọlọ́run, nípa yíyìn", [("yíyìn", "yíyin")])
+    assert fixed == "Yíyin Ọlọ́run, nípa yíyin" and len(notes) == 2
+    assert compare.apply_corrections("àyíyìnká", [("yíyìn", "yíyin")])[0] == "àyíyìnká"
