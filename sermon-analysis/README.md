@@ -146,6 +146,28 @@ The **Yoruba ÷ English duration ratio** (how much longer the Yoruba version tak
 needs the translation and Yoruba voice stages. `english_sentences.txt` is the input for
 that next step.
 
+## Interpreting a recording into Yoruba (prototype)
+
+`interpret.py` runs the whole chain on a recording: Whisper → sentences (long ones split)
+→ English→Yoruba translation → tone-mark, glossary and number checks → Yoruba voice
+(Meta MMS-TTS) → a simulation of what a live listener would hear, and when.
+
+```bash
+pip install llama-cpp-python          # for the default AfriqueGemma-12B translator
+python interpret.py my_recording.m4a -o interpretations/
+python interpret.py my_recording.m4a -o interpretations/ --translator afrinllb   # fast
+```
+
+Outputs: `live_simulation.wav` (English quietly underneath, Yoruba at live timings),
+`yoruba_earpiece.wav`, `yoruba_only.wav`, `yoruba.srt`/`english.srt` captions, and
+`report.md` with every sentence side by side, the warnings, the live delays and the
+**Yoruba ÷ English speech-length ratio**. Live delays assume a GPU PC; adjust with
+`--latency-…`. On a CPU, AfriqueGemma-12B takes ~15 s per sentence, so the run itself
+is much slower than real time.
+
+Not yet included: scripture lookup, the preacher's or translator's own voice, and
+Yoruba/Pidgin pass-through.
+
 ## Voice options for the translated speech
 
 The pipeline is planned to offer listeners a choice of voice:
