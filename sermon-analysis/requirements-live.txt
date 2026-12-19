@@ -1,0 +1,9 @@
+# Live interpreter (live.py) and interpret.py
+-r requirements.txt
+torch>=2.4                # with an NVIDIA card, install the CUDA build: see README
+transformers>=4.46
+sentencepiece>=0.2
+huggingface_hub>=0.25
+aiohttp>=3.9
+# Optional, for AfriqueGemma-12B (best translations; needs an NVIDIA GPU to be quick):
+# llama-cpp-python>=0.3   (with CUDA: CMAKE_ARGS="-DGGML_CUDA=on" pip install llama-cpp-python)

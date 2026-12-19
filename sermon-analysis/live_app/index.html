@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Yoruba interpretation</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --card: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e4e2dd;
+    --accent: #1f6f5c; --accent-ink: #ffffff; --warn: #9a5b00; --warn-bg: #fff4e0; --stop: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --card: #1f1f22; --ink: #f2f2f4; --muted: #a0a0a8; --line: #2e2e33;
+            --accent: #4fb69a; --accent-ink: #0d1f1a; --warn: #f0b45a; --warn-bg: #2d2416; --stop: #f2786f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 860px; margin: 0 auto; padding: 14px 20px; display: flex; gap: 16px;
+         align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; flex: 1 1 auto; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 10px 22px;
+           background: var(--accent); color: var(--accent-ink); cursor: pointer; min-width: 120px; }
+  button.stop { background: var(--stop); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  label { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  input[type=range] { width: 110px; accent-color: var(--accent); }
+  .status { max-width: 860px; margin: 0 auto; padding: 0 20px 12px; display: flex; gap: 18px;
+            flex-wrap: wrap; color: var(--muted); font-size: 14px; }
+  .status b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted);
+         margin-right: 6px; vertical-align: 1px; }
+  .dot.on { background: var(--stop); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .meter { width: 90px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden;
+           display: inline-block; vertical-align: 2px; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .08s; }
+  main { max-width: 860px; margin: 0 auto; padding: 16px 20px 80px; }
+  .hint { color: var(--muted); font-size: 15px; border: 1px dashed var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px;
+          margin-bottom: 12px; }
+  .en { color: var(--muted); font-size: 15px; }
+  .yo { font-size: 22px; line-height: 1.45; margin-top: 6px; font-weight: 500; }
+  .meta { color: var(--muted); font-size: 12.5px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .flag { display: inline-block; background: var(--warn-bg); color: var(--warn); border-radius: 6px;
+          padding: 1px 8px; font-size: 12.5px; margin: 6px 6px 0 0; }
+  .pending .yo { color: var(--muted); font-style: italic; font-size: 16px; }
+  .skipped { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Live Yoruba interpretation</h1>
+    <label>Sentence-end pause <input id="pause" type="range" min="0.3" max="1.2" step="0.05" value="0.5">
+      <b id="pauseVal">0.50 s</b></label>
+    <label><input id="aloud" type="checkbox" checked> Play Yoruba</label>
+    <button id="go" disabled>Connecting…</button>
+  </div>
+  <div class="status">
+    <span><span id="dot" class="dot"></span><b id="state">Connecting…</b></span>
+    <span>Mic <span class="meter"><i id="level"></i></span></span>
+    <span>Delay after you stop: <b id="delay">–</b></span>
+    <span id="models"></span>
+  </div>
+</header>
+<main id="list">
+  <div class="hint" id="hint">
+    Press <b>Start</b>, allow the microphone, and speak in English. After each sentence (when you
+    pause), the Yoruba appears here and plays. <b>Use earphones</b>, or the microphone will hear the
+    Yoruba too. Each session is saved on the computer running the interpreter.
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const pauseEl = $("pause"), go = $("go"), list = $("list");
+let ws, ctx, stream, node, source, recording = false, playAt = 0;
+const cards = new Map();
+
+pauseEl.oninput = () => $("pauseVal").textContent = (+pauseEl.value).toFixed(2) + " s";
+
+function connect() {
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onmessage = (m) => handle(JSON.parse(m.data));
+  ws.onclose = () => { setState("Disconnected: is live.py still running?"); go.disabled = true;
+                       go.textContent = "Offline"; stopMic(); setTimeout(connect, 2000); };
+}
+
+function setState(text, on = false) { $("state").textContent = text; $("dot").className = "dot" + (on ? " on" : ""); }
+
+function card(id) {
+  if (!cards.has(id)) {
+    const el = document.createElement("div");
+    el.className = "card pending";
+    el.innerHTML = '<div class="en">…</div><div class="yo">listening to this sentence…</div><div class="meta"></div>';
+    $("hint")?.remove();
+    list.prepend(el);
+    cards.set(id, el);
+  }
+  return cards.get(id);
+}
+
+function handle(e) {
+  if (e.type === "ready") {
+    go.disabled = false; go.textContent = "Start"; setState("Ready");
+    pauseEl.value = e.pause; pauseEl.oninput();
+    $("models").textContent = `${e.asr} → ${e.translator} → ${e.voice} (${e.device})`;
+  } else if (e.type === "started") {
+    setState("Listening", true);
+  } else if (e.type === "heard") {
+    card(e.id).querySelector(".en").textContent = "recognising…";
+  } else if (e.type === "english") {
+    const c = card(e.id);
+    c.querySelector(".en").textContent = e.text;
+    c.querySelector(".yo").textContent = "translating…";
+  } else if (e.type === "yoruba") {
+    const c = card(e.id);
+    c.className = "card";
+    c.querySelector(".en").textContent = e.english;
+    c.querySelector(".yo").textContent = e.yoruba;
+    c.querySelector(".meta").textContent =
+      `ready ${e.delay_after_speaker_stopped.toFixed(1)} s after you stopped · recognise ${e.asr_seconds.toFixed(1)} s · ` +
+      `translate ${e.translate_seconds.toFixed(1)} s · voice ${e.voice_seconds.toFixed(1)} s`;
+    const flags = [];
+    if (e.corrected.length) flags.push("corrected: " + e.corrected.join(", "));
+    if (e.numbers_not_in_table.length) flags.push("check number: " + e.numbers_not_in_table.join(", "));
+    if (e.number_fallback) flags.push("number placeholder lost: check numbers");
+    if (e.glossary_missed.length) flags.push("glossary missed: " + e.glossary_missed.join(", "));
+    for (const f of flags) { const s = document.createElement("span"); s.className = "flag"; s.textContent = f; c.append(s); }
+    $("delay").textContent = e.delay_after_speaker_stopped.toFixed(1) + " s";
+    if ($("aloud").checked) play(e.wav);
+  } else if (e.type === "skipped") {
+    const c = cards.get(e.id); if (c) c.className = "card skipped";
+  } else if (e.type === "stopped") {
+    setState(`Stopped · ${e.sentences} sentences` + (e.delay_median !== undefined ?
+      ` · median delay ${e.delay_median.toFixed(1)} s` : "") + (e.saved ? ` · saved ${e.saved}` : ""));
+    go.disabled = false;
+  } else if (e.type === "error") {
+    setState(e.message); stopMic(); go.disabled = false;
+  }
+}
+
+async function play(b64) {
+  // Queue clips back to back so sentences never overlap.
+  const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  const buf = await ctx.decodeAudioData(bytes.buffer);
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination);
+  playAt = Math.max(playAt, ctx.currentTime + 0.05);
+  src.start(playAt);
+  playAt += buf.duration + 0.25;
+}
+
+// Microphone → 16 kHz mono float32 chunks of ~100 ms.
+const worklet = `
+class Down extends AudioWorkletProcessor {
+  constructor() { super(); this.ratio = sampleRate / 16000; this.pos = 0; this.out = []; }
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (!ch) return true;
+    let peak = 0;
+    for (; this.pos < ch.length; this.pos += this.ratio) {
+      const i = Math.floor(this.pos), f = this.pos - i;
+      const v = ch[i] * (1 - f) + (i + 1 < ch.length ? ch[i + 1] : ch[i]) * f;
+      this.out.push(v); peak = Math.max(peak, Math.abs(v));
+    }
+    this.pos -= ch.length;
+    if (this.out.length >= 1600) { this.port.postMessage({pcm: new Float32Array(this.out), peak}); this.out = []; }
+    return true;
+  }
+}
+registerProcessor("down", Down);`;
+
+async function startMic() {
+  ctx = ctx || new AudioContext();
+  await ctx.resume();
+  stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "application/javascript" })));
+  source = ctx.createMediaStreamSource(stream);
+  node = new AudioWorkletNode(ctx, "down");
+  node.port.onmessage = (m) => {
+    if (recording && ws.readyState === 1) ws.send(m.data.pcm.buffer);
+    $("level").style.width = Math.min(100, m.data.peak * 140) + "%";
+  };
+  source.connect(node);
+}
+
+function stopMic() {
+  recording = false;
+  try { source?.disconnect(); node?.disconnect(); } catch (_) {}
+  stream?.getTracks().forEach((t) => t.stop());
+  $("level").style.width = "0";
+}
+
+go.onclick = async () => {
+  if (!recording) {
+    try { await startMic(); } catch (err) { setState("Microphone not available: " + err.message); return; }
+    recording = true;
+    ws.send(JSON.stringify({ type: "start", pause: +pauseEl.value }));
+    go.textContent = "Stop"; go.className = "stop"; pauseEl.disabled = true;
+  } else {
+    stopMic();
+    ws.send(JSON.stringify({ type: "stop" }));
+    go.textContent = "Start"; go.className = ""; go.disabled = true; pauseEl.disabled = false;
+    setState("Finishing the last sentence…");
+  }
+};
+
+connect();
+</script>
+</body>
+</html>

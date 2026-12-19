@@ -146,6 +146,44 @@ The **Yoruba ÷ English duration ratio** (how much longer the Yoruba version tak
 needs the translation and Yoruba voice stages. `english_sentences.txt` is the input for
 that next step.
 
+## Live interpreter: speak and hear Yoruba as you go
+
+`live.py` runs on your own computer. Open the page, press **Start**, and speak English; after
+each sentence (when you pause) the Yoruba appears on screen and plays.
+
+**Set up once** (Windows, Mac or Linux, with Python 3.10 or newer):
+
+```bash
+git clone https://github.com/alagbada/resources.git
+cd resources/sermon-analysis
+python -m venv .venv
+# Windows: .venv\Scripts\activate      Mac/Linux: source .venv/bin/activate
+pip install -r requirements-live.txt
+```
+
+With an NVIDIA graphics card, also install the GPU build of PyTorch (pick your system at
+pytorch.org) and, for AfriqueGemma, `llama-cpp-python` with CUDA (see requirements-live.txt).
+
+**Run:**
+
+```bash
+python live.py                         # then open http://localhost:8765 in Chrome or Edge
+python live.py --translator afrinllb   # fastest; fine on a laptop without a GPU
+python live.py --pause 0.45            # your sentence-end pause (analyze.py measures it)
+python live.py --simulate sermon.m4a   # test with a recording, at real speed, no microphone
+```
+
+The first run downloads the models (about 1–2 GB with AfriNLLB; add 8 GB for AfriqueGemma).
+After that it works without internet.
+
+- **Use earphones.** If the Yoruba comes out of the speakers, the microphone hears it too.
+- **Delay:** the Yoruba is ready about 3–5 s after you stop speaking on a laptop CPU (measured
+  on a 4-core cloud machine with AfriNLLB), and should be about 1.5–2 s on an NVIDIA GPU.
+- **Saved sessions:** every session's audio and sentences are saved in `recordings/live/`
+  (never pushed to GitHub), so you can run `analyze.py` and `interpret.py` on them later.
+- **Phones on the same Wi-Fi:** run with `--host 0.0.0.0`. Phones need HTTPS to use their
+  microphone (`--cert` and `--key`); listening only works over plain HTTP.
+
 ## Interpreting a recording into Yoruba (prototype)
 
 `interpret.py` runs the whole chain on a recording: Whisper → sentences (long ones split)
